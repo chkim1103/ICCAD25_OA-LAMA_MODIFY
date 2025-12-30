@@ -4,13 +4,16 @@ BIT=4
 
 cmd_base="--wbits ${BIT} --abits ${BIT} --a_sym --w_sym"
 cmd_group="--act_group_size 16 --weight_group_size 16 "
-cmd_reorder="--reorder --act_sort_metric abs_mean --cache_index"
+cmd_reorder="--reorder --act_sort_metric abs_mean"
 cmd_clip="--a_clip_ratio 1.0 --w_clip_ratio 1.0"
 cmd_adv="--kv_cache"
 cmd_eval="--eval_ppl"
 
 MODELS=(
     # //path to your model.
+    # "/home/esoc/models/Llama2-7B"
+    # "/home/esoc/models/Llama-3-8B"
+    "facebook/opt-6.7b"
 )
 
 # output results
@@ -28,7 +31,7 @@ for MODEL in "${MODELS[@]}"; do
     echo "Log file: ${logFile}"
 
     export CUDA_VISIBLE_DEVICES=0  
-    python "${dir}/../model/main.py" "${MODEL}" "${CALIB_DATA}" \
+    python "${dir}/src/main.py" "${MODEL}" "${CALIB_DATA}" \
         ${cmd_base} ${cmd_group} ${cmd_reorder} ${cmd_clip} ${cmd_adv} ${cmd_eval} \
         2>&1 | tee "${logFile}"
 

@@ -1,6 +1,6 @@
 import numpy as np
 import torch
-
+from transformers import AutoTokenizer
 DEV = torch.device('cuda:0')
 
 def set_seed(seed):
@@ -12,15 +12,17 @@ def get_wikitext2(nsamples, seed, seqlen, model, tokenizer):
     from datasets import load_dataset
     # traindata = load_dataset('wikitext', 'wikitext-2-raw-v1', split='train')
     # testdata = load_dataset('wikitext', 'wikitext-2-raw-v1', split='test')
-    dataset = load_dataset('/home/data1/hyb_model_dataset/wikitext-2')
-    traindata = dataset['train']
-    testdata = dataset['test']
+    traindata = load_dataset('wikitext', 'wikitext-2-raw-v1', split='train') # hugging-face hub path: 'wikitext'
+    testdata = load_dataset('wikitext', 'wikitext-2-raw-v1', split='test') # hugging-face hub path: 'wikitext'
+
+    tokenizer = AutoTokenizer.from_pretrained(model, use_fast=False)
     trainenc = tokenizer("\n\n".join(traindata['text']), return_tensors='pt')
     testenc = tokenizer("\n\n".join(testdata['text']), return_tensors='pt')
 
     import random
     random.seed(seed)
     trainloader = []
+    # print('trainenc', trainenc.input_ids)
     for _ in range(nsamples):
         i = random.randint(0, trainenc.input_ids.shape[1] - seqlen - 1)
         j = i + seqlen
@@ -154,18 +156,25 @@ def get_loaders(
     # assert "llama" in model.lower(), "Only llama models are supported."
 
     if "llama" in model.lower():
-        from transformers import LlamaTokenizer 
-        tokenizer = LlamaTokenizer.from_pretrained(model, use_fast=False)
+        from transformers import LlamaTokenizer, AutoTokenizer
+        try:
+            # Try LlamaTokenizer first for older Llama models (Llama-2)
+            tokenizer = LlamaTokenizer.from_pretrained(model, use_fast=False)
+        except (TypeError, OSError, ValueError) as e:
+            # Fall back to AutoTokenizer for newer models (Llama-3)
+            print(f"LlamaTokenizer failed, using AutoTokenizer: {e}")
+            tokenizer = AutoTokenizer.from_pretrained(model, use_fast=False)
+        
         # Fix for transformer 4.28.0.dev0 compatibility
         # See: https://github.com/Vahe1994/SpQR/blob/main/datautils.py#L164
-        if tokenizer.bos_token_id != 1 or tokenizer.eos_token_id != 2:
-            try:
-                tokenizer.bos_token_id = 1
-                tokenizer.eos_token_id = 2
-                print(f"bos/eos tokens updated: {tokenizer.bos_token_id=},  {tokenizer.eos_token_id=}")
-            except AttributeError:
-                pass
-                print(f"bos/eos tokens unchanged: {tokenizer.bos_token_id=},  {tokenizer.eos_token_id=}")
+        if hasattr(tokenizer, 'bos_token_id') and hasattr(tokenizer, 'eos_token_id'):
+            if tokenizer.bos_token_id != 1 or tokenizer.eos_token_id != 2:
+                try:
+                    tokenizer.bos_token_id = 1
+                    tokenizer.eos_token_id = 2
+                    print(f"bos/eos tokens updated: {tokenizer.bos_token_id=},  {tokenizer.eos_token_id=}")
+                except AttributeError:
+                    print(f"bos/eos tokens unchanged: {tokenizer.bos_token_id=},  {tokenizer.eos_token_id=}")
     else:
         from transformers import AutoTokenizer 
         tokenizer = AutoTokenizer.from_pretrained(model, use_fast=False, legacy=False)

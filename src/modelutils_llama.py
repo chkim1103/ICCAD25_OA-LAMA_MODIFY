@@ -6,8 +6,8 @@ from transformers.models.llama.modeling_llama import LlamaDecoderLayer
 from transformers.models.mixtral.modeling_mixtral import MixtralDecoderLayer
 from qLinearLayer import find_qlinear_layers
 from qLlamaLayer import QLlamaDecoderLayer
-from qMixtralLayer import QMixtralDecoderLayer
-from gptq import GPTQ, Quantizer_GPTQ
+# from qMixtralLayer import QMixtralDecoderLayer
+# from gptq import GPTQ, Quantizer_GPTQ
 from functools import partial
 
 from quant import quantize_activation_wrapper, quantize_attn_v_wrapper, quantize_attn_k_wrapper
@@ -169,122 +169,124 @@ def quantize_model_llama(model, device, args):
         torch.cuda.empty_cache()
     return model
 
-def quantize_model_gptq_llama(model, device, args, dataloader):
-    print('Starting GPTQ quantization ...')
+# def quantize_model_gptq_llama(model, device, args, dataloader):
+#     print('Starting GPTQ quantization ...')
 
-    use_cache = model.config.use_cache
-    model.config.use_cache = False
-    layers = model.model.layers
+#     use_cache = model.config.use_cache
+#     model.config.use_cache = False
+#     layers = model.model.layers
 
-    model.model.embed_tokens = model.model.embed_tokens.to(device)
-    model.model.norm = model.model.norm.to(device)
-    layers[0] = layers[0].to(device)
+#     model.model.embed_tokens = model.model.embed_tokens.to(device)
+#     model.model.norm = model.model.norm.to(device)
+#     layers[0] = layers[0].to(device)
 
-    dtype = next(iter(model.parameters())).dtype
-    inps = torch.zeros(
-        (args.nsamples, model.seqlen, model.config.hidden_size), dtype=dtype, device=device
-    )
+#     dtype = next(iter(model.parameters())).dtype
+#     inps = torch.zeros(
+#         (args.nsamples, model.seqlen, model.config.hidden_size), dtype=dtype, device=device
+#     )
 
-    cache = {'i': 0, 'attention_mask': None}
+#     cache = {'i': 0, 'attention_mask': None}
 
-    class Catcher(nn.Module):
-        def __init__(self, module):
-            super().__init__()
-            self.module = module
-            self.self_attn = module.self_attn
-        def forward(self, inp, **kwargs):
-            inps[cache['i']] = inp
-            cache['i'] += 1
-            cache['attention_mask'] = kwargs['attention_mask']
-            cache['position_ids'] = kwargs['position_ids']
-            raise ValueError
+#     class Catcher(nn.Module):
+#         def __init__(self, module):
+#             super().__init__()
+#             self.module = module
+#             self.self_attn = module.self_attn
+#         def forward(self, inp, **kwargs):
+#             inps[cache['i']] = inp
+#             cache['i'] += 1
+#             cache['attention_mask'] = kwargs['attention_mask']
+#             cache['position_ids'] = kwargs['position_ids']
+#             raise ValueError
     
-    layers[0] = Catcher(layers[0])
-    for batch in dataloader:
-        try:
-            model(batch[0].to(device))
-        except ValueError:
-            pass
-    layers[0] = layers[0].module
-    layers[0] = layers[0].cpu()
-    model.model.embed_tokens = model.model.embed_tokens.cpu()
-    model.model.norm = model.model.norm.cpu()
-    torch.cuda.empty_cache()
+#     layers[0] = Catcher(layers[0])
+#     for batch in dataloader:
+#         try:
+#             model(batch[0].to(device))
+#         except ValueError:
+#             pass
+#     layers[0] = layers[0].module
+#     layers[0] = layers[0].cpu()
+#     model.model.embed_tokens = model.model.embed_tokens.cpu()
+#     model.model.norm = model.model.norm.cpu()
+#     torch.cuda.empty_cache()
 
-    outs = torch.zeros_like(inps)
-    attention_mask = cache['attention_mask']
-    position_ids = cache['position_ids']
+#     outs = torch.zeros_like(inps)
+#     attention_mask = cache['attention_mask']
+#     position_ids = cache['position_ids']
 
-    quantizers = {}
-    for i in tqdm(range(len(layers))):
-        if isinstance(layers[i], LlamaDecoderLayer):
-            m = QLlamaDecoderLayer(
-                originalLayer=layers[i],
-                args=args,
-            )
-        elif isinstance(layers[i], MixtralDecoderLayer):
-            m = QMixtralDecoderLayer(
-                originalLayer=layers[i],
-                args=args,
-            )
-        elif isinstance(layers[i], QLlamaDecoderLayer) or isinstance(layers[i], QMixtralDecoderLayer):
-            m = layers[i]
-        else:
-            continue
+#     quantizers = {}
+#     for i in tqdm(range(len(layers))):
+#         if isinstance(layers[i], LlamaDecoderLayer):
+#             m = QLlamaDecoderLayer(
+#                 originalLayer=layers[i],
+#                 args=args,
+#             )
+#         # elif isinstance(layers[i], MixtralDecoderLayer):
+#         #     m = QMixtralDecoderLayer(
+#         #         originalLayer=layers[i],
+#         #         args=args,
+#         #     )
+#         # elif isinstance(layers[i], QLlamaDecoderLayer) or isinstance(layers[i], QMixtralDecoderLayer):
+#         #     m = layers[i]
+#         elif isinstance(layers[i], QLlamaDecoderLayer):
+#             m = layers[i]
+#         else:
+#             continue
 
-        layer = m.to(device)
+#         layer = m.to(device)
 
-        block_layers = find_qlinear_layers(layer)
+#         block_layers = find_qlinear_layers(layer)
 
-        sequential = [list(block_layers.keys())]
+#         sequential = [list(block_layers.keys())]
        
-        for names in sequential:
-            subset = {n: block_layers[n] for n in names}
+#         for names in sequential:
+#             subset = {n: block_layers[n] for n in names}
 
-            gptq = {}
-            for name in subset:
-                gptq[name] = GPTQ(
-                    subset[name], n_out=args.keeper, keeper_precision=args.keeper_precision
-                )
-                gptq[name].quantizer = Quantizer_GPTQ()
-                gptq[name].quantizer.configure(
-                    args.wbits, perchannel=True, sym=args.w_sym, mse=False, 
-                    channel_group=args.weight_channel_group,
-                    clip_ratio=args.w_clip_ratio,
-                    quant_type=args.quant_type
-                )
+#             gptq = {}
+#             for name in subset:
+#                 gptq[name] = GPTQ(
+#                     subset[name], n_out=args.keeper, keeper_precision=args.keeper_precision
+#                 )
+#                 gptq[name].quantizer = Quantizer_GPTQ()
+#                 gptq[name].quantizer.configure(
+#                     args.wbits, perchannel=True, sym=args.w_sym, mse=False, 
+#                     channel_group=args.weight_channel_group,
+#                     clip_ratio=args.w_clip_ratio,
+#                     quant_type=args.quant_type
+#                 )
                 
-            def add_batch(name):
-                def tmp(_, inp, out):
-                    gptq[name].add_batch(inp[0].data, out.data)
-                return tmp
+#             def add_batch(name):
+#                 def tmp(_, inp, out):
+#                     gptq[name].add_batch(inp[0].data, out.data)
+#                 return tmp
 
-            handles = []
-            for name in subset:
-                handles.append(subset[name].register_forward_hook(add_batch(name)))
-            for j in range(args.nsamples):
-                layer(inps[j].unsqueeze(0), attention_mask=attention_mask, position_ids=position_ids)[0]
-            for h in handles:
-                h.remove()
+#             handles = []
+#             for name in subset:
+#                 handles.append(subset[name].register_forward_hook(add_batch(name)))
+#             for j in range(args.nsamples):
+#                 layer(inps[j].unsqueeze(0), attention_mask=attention_mask, position_ids=position_ids)[0]
+#             for h in handles:
+#                 h.remove()
             
-            for name in subset:
-                gptq[name].fasterquant(
-                    percdamp=args.percdamp, groupsize=args.weight_group_size
-                )
-                quantizers['model.layers.%d.%s' % (i, name)] = gptq[name].quantizer.cpu()
-                gptq[name].free()
+#             for name in subset:
+#                 gptq[name].fasterquant(
+#                     percdamp=args.percdamp, groupsize=args.weight_group_size
+#                 )
+#                 quantizers['model.layers.%d.%s' % (i, name)] = gptq[name].quantizer.cpu()
+#                 gptq[name].free()
 
-            del gptq
+#             del gptq
 
-        for j in range(args.nsamples):
-            outs[j] = layer(inps[j].unsqueeze(0), attention_mask=attention_mask, position_ids=position_ids)[0]
+#         for j in range(args.nsamples):
+#             outs[j] = layer(inps[j].unsqueeze(0), attention_mask=attention_mask, position_ids=position_ids)[0]
 
-        layers[i] = layer.cpu()
-        del layer, m
-        torch.cuda.empty_cache()
-        gc.collect()
+#         layers[i] = layer.cpu()
+#         del layer, m
+#         torch.cuda.empty_cache()
+#         gc.collect()
 
-        inps, outs = outs, inps
+#         inps, outs = outs, inps
 
-    model.config.use_cache = use_cache
-    return model
+#     model.config.use_cache = use_cache
+#     return model

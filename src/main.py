@@ -4,14 +4,16 @@ from outlier import *
 from eval import *
 from collections import defaultdict
 from pprint import pprint
-from modelutils_llama import quantize_model_llama, reorder_model_llama, quantize_model_gptq_llama,  add_act_quant_wrapper_llama
-from modelutils_opt import quantize_model_opt, reorder_model_opt, quantize_model_gptq_opt,  add_act_quant_wrapper_opt
-from modelutils_mixtral import quantize_model_mixtral, add_act_quant_wrapper_mixtral, reorder_model_mixtral
-from parallel_utils import map_layers_to_multi_gpus
-from LMClass import LMClass
-from eval import pattern_match
-from lm_eval import tasks as lm_tasks
-from lm_eval import evaluator as lm_evaluator
+from modelutils_llama import quantize_model_llama, reorder_model_llama, add_act_quant_wrapper_llama
+# quantize_model_gptq_llama,  
+from modelutils_opt import quantize_model_opt, reorder_model_opt, add_act_quant_wrapper_opt
+# , quantize_model_gptq_opt
+# from modelutils_mixtral import quantize_model_mixtral, add_act_quant_wrapper_mixtral, reorder_model_mixtral
+# from parallel_utils import map_layers_to_multi_gpus
+# from LMClass import LMClass
+# from eval import pattern_match
+# from lm_eval import tasks as lm_tasks
+# from lm_eval import evaluator as lm_evaluator
 
 
 def get_llama(model):
@@ -38,17 +40,17 @@ def get_opt(model):
     model.seqlen = model.config.max_position_embeddings
     return model
 
-def get_mixtral(model):
-    import torch
-    def skip(*args, **kwargs):
-        pass
-    torch.nn.init.kaiming_uniform_ = skip
-    torch.nn.init.uniform_ = skip
-    torch.nn.init.normal_ = skip
-    from transformers import AutoModelForCausalLM, AutoTokenizer
-    model = AutoModelForCausalLM.from_pretrained(model, torch_dtype=torch.float16)
-    model.seqlen = 2048
-    return model
+# def get_mixtral(model):
+#     import torch
+#     def skip(*args, **kwargs):
+#         pass
+#     torch.nn.init.kaiming_uniform_ = skip
+#     torch.nn.init.uniform_ = skip
+#     torch.nn.init.normal_ = skip
+#     from transformers import AutoModelForCausalLM, AutoTokenizer
+#     model = AutoModelForCausalLM.from_pretrained(model, torch_dtype=torch.float16)
+#     model.seqlen = 2048
+#     return model
 
 
 if __name__ == '__main__':
@@ -198,7 +200,7 @@ if __name__ == '__main__':
         get_act_stats_func = get_act_stats_llama
         reorder_model_func = reorder_model_llama
         add_act_quant_wrapper_func = add_act_quant_wrapper_llama
-        quantize_model_gptq_func = quantize_model_gptq_llama
+        # quantize_model_gptq_func = quantize_model_gptq_llama
         quantize_model_func = quantize_model_llama
         eval_func = llama_eval
     elif "opt" in args.model.lower():
@@ -206,7 +208,7 @@ if __name__ == '__main__':
         get_act_stats_func = get_act_stats_opt
         reorder_model_func = reorder_model_opt
         add_act_quant_wrapper_func = add_act_quant_wrapper_opt
-        quantize_model_gptq_func = quantize_model_gptq_opt
+        # quantize_model_gptq_func = quantize_model_gptq_opt
         quantize_model_func = quantize_model_opt
         eval_func = opt_eval
     elif "mixtral" in args.model.lower():
@@ -214,7 +216,7 @@ if __name__ == '__main__':
         get_act_stats_func = get_act_stats_llama
         reorder_model_func = reorder_model_mixtral
         add_act_quant_wrapper_func = add_act_quant_wrapper_mixtral
-        quantize_model_gptq_func = quantize_model_gptq_llama
+        # quantize_model_gptq_func = quantize_model_gptq_llama
         quantize_model_func = quantize_model_mixtral
         eval_func = llama_eval
     model.eval()
@@ -278,55 +280,55 @@ if __name__ == '__main__':
             print(f"targetResult,{dataset},{ppl:.3f}")
     
     # eval zero shot accuracy on commonsense datasets
-    if args.eval_common_sense:
-        lm = LMClass(args, model)
-        lm.seqlen = 2048
-        lm.model.eval()
-        for param in lm.model.parameters():
-            param.requires_grad = False
+    # if args.eval_common_sense:
+    #     lm = LMClass(args, model)
+    #     lm.seqlen = 2048
+    #     lm.model.eval()
+    #     for param in lm.model.parameters():
+    #         param.requires_grad = False
 
-        if args.multigpu:
-            if ("llama" in args.model.lower()) or ("mixtral" in args.model.lower()):
-                map_layers_to_multi_gpus(lm.model.model.layers)
-                input_device = lm.model.model.layers[0].device
-                output_device = lm.model.model.layers[-1].device
-                assert input_device == output_device
-                lm._device = input_device
-                lm.model.model.embed_tokens.to(input_device)
-                lm.model.model.norm.to(output_device)
-                lm.model.lm_head.to(output_device)
-            elif "opt" in args.model.lower():
-                map_layers_to_multi_gpus(lm.model.model.decoder.layers)
-                input_device = lm.model.model.decoder.layers[0].device
-                output_device = lm.model.model.decoder.layers[-1].device
-                assert input_device == output_device
-                lm._device = input_device
-                lm.model.model.decoder.embed_tokens.to(input_device)
-                lm.model.model.decoder.embed_positions.to(input_device)
-                lm.model.model.decoder.final_layer_norm.to(input_device)
-                lm.model.lm_head.to(output_device)
-        else:
-            lm._device = DEV
-            lm.model = lm.model.to(lm.device)
+    #     # if args.multigpu:
+    #     #     if ("llama" in args.model.lower()) or ("mixtral" in args.model.lower()):
+    #     #         map_layers_to_multi_gpus(lm.model.model.layers)
+    #     #         input_device = lm.model.model.layers[0].device
+    #     #         output_device = lm.model.model.layers[-1].device
+    #     #         assert input_device == output_device
+    #     #         lm._device = input_device
+    #     #         lm.model.model.embed_tokens.to(input_device)
+    #     #         lm.model.model.norm.to(output_device)
+    #     #         lm.model.lm_head.to(output_device)
+    #     #     elif "opt" in args.model.lower():
+    #     #         map_layers_to_multi_gpus(lm.model.model.decoder.layers)
+    #     #         input_device = lm.model.model.decoder.layers[0].device
+    #     #         output_device = lm.model.model.decoder.layers[-1].device
+    #     #         assert input_device == output_device
+    #     #         lm._device = input_device
+    #     #         lm.model.model.decoder.embed_tokens.to(input_device)
+    #     #         lm.model.model.decoder.embed_positions.to(input_device)
+    #     #         lm.model.model.decoder.final_layer_norm.to(input_device)
+    #     #         lm.model.lm_head.to(output_device)
+    #     # else:
+    #     lm._device = DEV
+    #     lm.model = lm.model.to(lm.device)
 
-        results = {}
-        tasks_str = "piqa,arc_easy,arc_challenge,boolq,hellaswag,winogrande"
-        task_names = pattern_match(tasks_str.split(","), lm_tasks.ALL_TASKS)
-        print(f"Selected Tasks: {task_names}")
+    #     results = {}
+    #     tasks_str = "piqa,arc_easy,arc_challenge,boolq,hellaswag,winogrande"
+    #     task_names = pattern_match(tasks_str.split(","), lm_tasks.ALL_TASKS)
+    #     print(f"Selected Tasks: {task_names}")
 
-        task_dict = lm_tasks.get_task_dict(task_names)
-        t_results = lm_evaluator.evaluate(
-            lm,
-            task_dict,
-            num_fewshot=args.lm_eval_num_fewshot,
-            limit=None if args.lm_eval_limit == -1 else args.lm_eval_limit
-        )
-        results.update(t_results)
-        pprint(results)
+    #     task_dict = lm_tasks.get_task_dict(task_names)
+    #     t_results = lm_evaluator.evaluate(
+    #         lm,
+    #         task_dict,
+    #         num_fewshot=args.lm_eval_num_fewshot,
+    #         limit=None if args.lm_eval_limit == -1 else args.lm_eval_limit
+    #     )
+    #     results.update(t_results)
+    #     pprint(results)
 
-        results_dict = results['results']
-        for task_name in tasks_str.split(','):
-            if task_name in ['piqa', 'arc_easy', 'arc_challenge', 'hellaswag']:
-                print(f"INFO {task_name} : {results_dict[task_name]['acc_norm']*100:.2f}")
-            else:
-                print(f"INFO {task_name} : {results_dict[task_name]['acc']*100:.2f}")
+    #     results_dict = results['results']
+    #     for task_name in tasks_str.split(','):
+    #         if task_name in ['piqa', 'arc_easy', 'arc_challenge', 'hellaswag']:
+    #             print(f"INFO {task_name} : {results_dict[task_name]['acc_norm']*100:.2f}")
+    #         else:
+    #             print(f"INFO {task_name} : {results_dict[task_name]['acc']*100:.2f}")
